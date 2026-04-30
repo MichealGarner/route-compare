@@ -1,10 +1,11 @@
 # route-compare
 
-Compare two Excel-based route/prefix lists. Find exact matches, find overlaps,
-audit the malformed entries, and produce a colour-coded report a network
-engineer can actually read.
+Compare two route/prefix lists in any common format — Cisco, Juniper, Fortinet,
+Palo Alto, Excel, CSV, plaintext. Find exact matches, find overlaps, audit the
+malformed entries, and produce a colour-coded report a network engineer can
+actually read.
 
-Single-file Python script. Standard library plus `pandas` and `openpyxl`.
+Two-file Python project. Standard library plus `pandas` and `openpyxl`.
 
 ## Why
 
@@ -24,22 +25,34 @@ For background and a longer write-up, see the companion blog post:
 
 ## Features
 
-- Reads two Excel files. File A is treated as a single column with no header;
-  File B has a header row with a `prefix` column (configurable).
-- Canonicalises every prefix through Python's `ipaddress` module — `10.0.0.5/24`,
-  `10.0.0.0 /24`, and `10.0.0.0/24` all become `10.0.0.0/24`.
-- Treats bare addresses as host routes (`/32` for IPv4, `/128` for IPv6).
-- Pulls valid prefixes out of messy cells — `"see prefix 10.5.0.0/16 (legacy)"`
-  yields `10.5.0.0/16`.
-- Detects exact matches, one-sided entries, and overlaps where one prefix
-  contains, is contained by, or partially overlaps the other.
-- Preserves invalid rows on dedicated audit sheets with a parser error message.
-- Outputs a colour-coded multi-sheet `.xlsx` (green = exact match,
+- **Multi-format input.** Reads vendor route table dumps directly — paste
+  the output of `show ip route` (Cisco IOS / IOS-XE / NX-OS), `show route`
+  (Junos), `get router info routing-table all` (FortiOS), or `show routing
+  route` (PAN-OS) into a text file and point the tool at it. Excel, CSV, and
+  plaintext (one prefix per line, also tolerates comma-separated) are also
+  accepted. The two files don't have to be in the same format — compare a
+  Cisco edge against a Juniper aggregate, or an Excel CMDB extract against
+  a live FortiGate dump.
+- **Auto-detection.** The format of each file is detected from extension +
+  content sniffing. Override with `--format-a` / `--format-b` if the wrong
+  parser is picked.
+- **Canonicalisation.** Every prefix is normalised through Python's
+  `ipaddress` module — `10.0.0.5/24`, `10.0.0.0 /24`, and `10.0.0.0/24` all
+  become `10.0.0.0/24`. Bare addresses become host routes (`/32` for IPv4,
+  `/128` for IPv6).
+- **Robust prefix extraction.** Pulls valid prefixes out of messy cells —
+  `"see prefix 10.5.0.0/16 (legacy)"` yields `10.5.0.0/16`.
+- **Overlap detection.** Detects exact matches, one-sided entries, and
+  overlaps where one prefix contains, is contained by, or partially
+  overlaps the other.
+- **Audit trail.** Preserves invalid rows on dedicated audit sheets with a
+  parser error message.
+- **Colour-coded output.** Multi-sheet `.xlsx` (green = exact match,
   red = one-sided, amber = overlaps the other side) plus parallel CSVs.
-- Configurable source labels (`--label-a OldEdge --label-b NewEdge`) — the
+- **Configurable labels.** `--label-a OldEdge --label-b NewEdge` — the
   report substitutes them everywhere.
-- Auto-skips the pairwise overlap sheet when the comparison would be too
-  expensive (with a configurable threshold).
+- **Performance guard rails.** Auto-skips the pairwise overlap sheet when
+  the comparison would be too expensive (configurable threshold).
 
 ## Install
 
@@ -62,48 +75,66 @@ python route_compare.py --help
 
 ## Try it
 
-Two small example spreadsheets are included under `example/` so you can run
-the tool end-to-end without any real data:
+Sample fixtures for every supported format are included under `example/`:
+
+| File | Format |
+|---|---|
+| `example/A.xlsx`, `example/B.xlsx` | Excel |
+| `example/cisco_show_ip_route.txt` | Cisco IOS / IOS-XE |
+| `example/juniper_show_route.txt` | Junos |
+| `example/fortinet_routing_table.txt` | FortiOS |
+| `example/paloalto_show_routing_route.txt` | PAN-OS |
+| `example/plaintext_prefixes.txt` | Plaintext |
+
+Compare two of them — formats can be mixed:
+
+```bash
+python route_compare.py \
+  --file-a example/cisco_show_ip_route.txt \
+  --file-b example/juniper_show_route.txt \
+  --label-a CiscoEdge --label-b JuniperEdge \
+  --output cisco_vs_juniper.xlsx
+```
+
+Or the original Excel pair:
 
 ```bash
 python route_compare.py \
   --file-a example/A.xlsx \
   --file-b example/B.xlsx \
-  --label-a OldEdge \
-  --label-b NewEdge \
+  --label-a OldEdge --label-b NewEdge \
   --output example_diff.xlsx
 ```
 
-The fixtures are designed to exercise every status type — exact matches,
-one-sided entries with no overlap, both directions of overlap (A contains B
-and B inside A), an IPv6 pair, a regex-fallback case (a prefix buried in
-commentary), and invalid rows for the audit sheet. Open `example_diff.xlsx`
-in Excel to see the colour-coded result.
+Open the resulting `.xlsx` in Excel to see the colour-coded result, or look
+at the parallel CSV files for a quick text-based read.
 
 ## Quickstart
 
 ```bash
-python route_compare.py --file-a old-edge.xlsx --file-b new-edge.xlsx
+python route_compare.py --file-a old-edge.xlsx --file-b new-edge.txt
 ```
 
-That writes `route_prefix_comparison.xlsx` plus six CSVs to the current
-directory.
+That auto-detects the format of each file and writes
+`route_prefix_comparison.xlsx` plus six CSVs to the current directory.
 
 With friendly labels and a custom output name:
 
 ```bash
 python route_compare.py \
-  --file-a old-edge.xlsx \
-  --file-b new-edge.xlsx \
-  --label-a OldEdge \
-  --label-b NewEdge \
+  --file-a cisco-edge.txt \
+  --file-b juniper-edge.txt \
+  --label-a CiscoEdge \
+  --label-b JuniperEdge \
   --output edge-migration-diff.xlsx
 ```
 
 ## Usage
 
 ```
-python route_compare.py [-h] --file-a FILE --file-b FILE [--output FILE]
+python route_compare.py [-h] --file-a FILE --file-b FILE
+                        [--format-a FMT] [--format-b FMT]
+                        [--output FILE]
                         [--label-a LABEL] [--label-b LABEL]
                         [--prefix-col NAME]
                         [--no-overlap-pairs] [--overlap-pair-limit N]
@@ -112,27 +143,50 @@ python route_compare.py [-h] --file-a FILE --file-b FILE [--output FILE]
 
 | Flag | Default | Description |
 |---|---|---|
-| `--file-a` | *required* | Excel source A. Single column of prefixes, no header. |
-| `--file-b` | *required* | Excel source B. Has a header row with a `prefix` column. |
+| `--file-a` | *required* | Source A. Any supported format. |
+| `--file-b` | *required* | Source B. Any supported format. |
+| `--format-a` | `auto` | Format of A: `auto`, `excel`, `csv`, `plaintext`, `cisco`, `juniper`, `fortinet`, `paloalto`. |
+| `--format-b` | `auto` | Format of B (same options). |
 | `--output` | `route_prefix_comparison.xlsx` | Output filename. CSV files share the stem. |
 | `--label-a` | `A` | Friendly name for source A — substituted into headers, sheet names, status strings. |
 | `--label-b` | `B` | Friendly name for source B. |
-| `--prefix-col` | `prefix` | Preferred column name in file B (case-insensitive). Falls back to first column. |
+| `--prefix-col` | `prefix` | Preferred column name for tabular inputs (Excel/CSV), case-insensitive. Falls back to common aliases (`network`, `destination`, `route`, `subnet`, `cidr`, `address`) and then to the first column. |
 | `--no-overlap-pairs` | off | Skip the pairwise overlap sheet entirely. |
 | `--overlap-pair-limit` | `2_000_000` | Skip pairwise overlaps if `len(A) * len(B)` exceeds this. |
 | `-v`, `--verbose` | off | Debug-level logging. |
 
 ## Input formats
 
-**File A.** Single column. No header row. One prefix per cell. Blank cells are
-ignored. Cells the parser cannot interpret land on the `Invalid_<label_a>`
-sheet for audit.
+The format of each file is auto-detected. If detection picks the wrong
+parser (rare, but possible on pared-down CLI captures), force it with
+`--format-a` / `--format-b`.
 
-**File B.** Header row required. The tool looks for a column named `prefix`
-(case-insensitive) and falls back to the first column if not found. Override
-with `--prefix-col Network`.
+### Vendor route tables
 
-Acceptable cell formats (both files):
+Paste the output of the relevant CLI command into a text file. The parsers
+ignore the legend / header / VRF lines and extract the destination prefix
+from each route line.
+
+| Format | Command | Detection signature |
+|---|---|---|
+| `cisco` | `show ip route` / `show ipv6 route` | `Codes:` legend + `directly connected` or `[admin/metric]` |
+| `juniper` | `show route` | `+ = Active Route` marker or `inet.0:` table header |
+| `fortinet` | `get router info routing-table all` (and the IPv6 equivalent) | `Routing table for VRF=N` header |
+| `paloalto` | `show routing route` | `flags:` legend or `VIRTUAL ROUTER:` block |
+
+### Excel / CSV
+
+Header row optional. The tool looks for a column matching `prefix`
+(case-insensitive), then the common aliases above, then falls back to the
+first column. Override with `--prefix-col Network`.
+
+### Plaintext
+
+One prefix per line is the canonical form. Comma-, semicolon-, and
+whitespace-separated values on the same line are also accepted. Lines
+starting with `#` or `;` are treated as comments.
+
+### Acceptable cell / line formats
 
 - `10.0.0.0/24`
 - `10.0.0.0 /24` (whitespace tolerated)
@@ -191,32 +245,41 @@ thousands per side it gets slow; the pairwise overlap sheet auto-skips at
 `--overlap-pair-limit` or skip pairwise output entirely with
 `--no-overlap-pairs`.
 
-For genuinely large datasets, swap the overlap step for a Patricia trie
-([`pytricia`](https://pypi.org/project/pytricia/)) or a `netaddr.IPSet`. See
-[Future work](#future-work).
+For genuinely large datasets (full Internet BGP tables and the like), swap
+the overlap step for a Patricia trie ([`pytricia`](https://pypi.org/project/pytricia/))
+or a `netaddr.IPSet`. See [IMPROVEMENTS.md](IMPROVEMENTS.md).
 
 ## Future work
 
-- Patricia-trie-based overlap detection for large tables.
-- Adapters for non-Excel input: FortiGate `get router info routing-table all`,
-  Cisco `show ip route`, BGP table dumps. The comparison engine does not care
-  where prefixes come from.
-- Provenance: carry source row indexes through to the report so duplicates and
-  their locations can be traced back.
-- Optional summary sheet with counts and percentages.
+A ranked list of follow-up enhancements lives in
+[IMPROVEMENTS.md](IMPROVEMENTS.md). The top three:
+
+1. `--ignore-defaults` — suppress the noisy "overlaps the other side"
+   status that fires whenever `0.0.0.0/0` exists on the opposite side.
+2. VRF awareness — vendor dumps often contain multiple route tables in one
+   file; right now they're flattened.
+3. Trie-based overlap engine — replace the `O(N×M)` linear scan with
+   `pytricia` for full-table-scale comparisons.
 
 ## Development
 
-The script is a single file. To poke at it:
+Two files: `route_compare.py` (CLI + comparison engine) and `parsers.py`
+(format detection + per-vendor parsers).
 
 ```bash
 pip install -r requirements.txt
 python route_compare.py --help
 ```
 
-There are no tests yet. If you add some, `pytest` is the obvious choice — the
-juicy targets are `normalise_prefix()` (input-classification correctness) and
-`overlap_relation()` (pure ip_network logic).
+### Tests
+
+A smoke suite for the parsers lives in `test_parsers.py`, with vendor
+fixtures under `example/`.
+
+```bash
+pytest -q                  # if you have pytest
+python test_parsers.py     # otherwise — same tests, different runner
+```
 
 ## License
 

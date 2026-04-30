@@ -2,12 +2,20 @@
 """
 Route/prefix comparison tool.
 
-Compares prefixes between two Excel sources, normalises them using ipaddress,
-detects exact matches and overlaps, preserves invalid entries for audit, and
-writes a colour-coded Excel report plus CSV exports.
+Compares prefixes between two route tables in any supported format
+(Cisco IOS/IOS-XE, Junos, FortiOS, PAN-OS, Excel, CSV, plaintext),
+normalises them using ipaddress, detects exact matches and overlaps,
+preserves invalid entries for audit, and writes a colour-coded Excel
+report plus CSV exports.
 
 Usage (minimum):
     python route_compare.py --file-a A.xlsx --file-b B.xlsx
+    python route_compare.py --file-a cisco.txt --file-b juniper.txt
+    python route_compare.py --file-a A.xlsx --file-b paloalto.txt \\
+        --label-a OldEdge --label-b NewEdge
+
+The format of each file is auto-detected by default. Override with
+``--format-a`` / ``--format-b`` if detection picks the wrong parser.
 
 For full help:
     python route_compare.py --help
@@ -27,6 +35,8 @@ import pandas as pd
 from openpyxl import Workbook
 from openpyxl.styles import Font, PatternFill
 from openpyxl.utils.dataframe import dataframe_to_rows
+
+from parsers import SUPPORTED_FORMATS, load_prefixes
 
 # Public type alias — avoid the private ipaddress._BaseNetwork.
 IPNetwork = Union[ipaddress.IPv4Network, ipaddress.IPv6Network]
@@ -147,11 +157,27 @@ def overlap_relation(a: IPNetwork, b: IPNetwork) -> str:
 
 
 def read_excel_safe(path: Path, **kwargs) -> pd.DataFrame:
-    """pd.read_excel with friendly errors instead of stack traces."""
+    """pd.read_excel with friendly errors instead of stack traces.
+
+    Retained for backwards compatibility. New code should call
+    ``parsers.load_prefixes`` instead, which handles every supported format.
+    """
     try:
         return pd.read_excel(path, engine="openpyxl", **kwargs)
     except FileNotFoundError as e:
         raise SystemExit(f"ERROR: file not found: {path}") from e
+    except Exception as e:  # malformed file, locked file, etc.
+        raise SystemExit(f"ERROR: could not read {path}: {e}") from e
+
+
+def load_prefixes_safe(path: Path, fmt: str, prefix_col: str) -> tuple[pd.Series, str]:
+    """Format-agnostic loader with friendly errors instead of stack traces."""
+    try:
+        return load_prefixes(path, fmt=fmt, prefix_col=prefix_col)
+    except FileNotFoundError as e:
+        raise SystemExit(f"ERROR: file not found: {path}") from e
+    except ValueError as e:
+        raise SystemExit(f"ERROR: {e}") from e
     except Exception as e:  # malformed file, locked file, etc.
         raise SystemExit(f"ERROR: could not read {path}: {e}") from e
 
@@ -207,18 +233,18 @@ def build_outputs(
     prefix_col_name: str = "prefix",
     label_a: str = "A",
     label_b: str = "B",
+    format_a: str = "auto",
+    format_b: str = "auto",
     write_overlap_pairs: bool = True,
     overlap_pair_limit: int = 2_000_000,
 ) -> None:
-    log.info("Reading %s", file_a)
-    A = read_excel_safe(file_a, header=None)
-    log.info("Reading %s", file_b)
-    B = read_excel_safe(file_b)
+    log.info("Reading %s (format=%s)", file_a, format_a)
+    a_raw, fmt_a_used = load_prefixes_safe(file_a, format_a, prefix_col_name)
+    log.info("  -> %s parser produced %d raw entries", fmt_a_used, len(a_raw))
 
-    a_raw = A.iloc[:, 0]
-    b_prefix_col = find_prefix_column(B, prefix_col_name)
-    log.info("Using column %r from %s", b_prefix_col, file_b.name)
-    b_raw = B[b_prefix_col]
+    log.info("Reading %s (format=%s)", file_b, format_b)
+    b_raw, fmt_b_used = load_prefixes_safe(file_b, format_b, prefix_col_name)
+    log.info("  -> %s parser produced %d raw entries", fmt_b_used, len(b_raw))
 
     a_results = a_raw.apply(normalise_prefix)
     b_results = b_raw.apply(normalise_prefix)
@@ -383,18 +409,29 @@ def build_outputs(
 # -------------------------
 def parse_args(argv: Optional[list[str]] = None) -> argparse.Namespace:
     p = argparse.ArgumentParser(
-        description="Compare route/prefix lists between two Excel sources."
+        description=(
+            "Compare two route tables in any supported format "
+            "(Cisco, Juniper, Fortinet, Palo Alto, Excel, CSV, plaintext). "
+            "Format is auto-detected by default."
+        )
     )
     p.add_argument("--file-a", required=True,
-                   help="Excel source A (single column of prefixes; no header).")
+                   help="Source A (any supported format).")
     p.add_argument("--file-b", required=True,
-                   help="Excel source B (with a 'prefix' column or first column).")
+                   help="Source B (any supported format).")
+    p.add_argument("--format-a", default="auto", choices=SUPPORTED_FORMATS,
+                   help="Format of file A (default: auto-detect).")
+    p.add_argument("--format-b", default="auto", choices=SUPPORTED_FORMATS,
+                   help="Format of file B (default: auto-detect).")
     p.add_argument("--output", default="route_prefix_comparison.xlsx",
                    help="Output Excel filename. CSV files share the stem.")
     p.add_argument("--label-a", default="A", help="Friendly name for source A.")
     p.add_argument("--label-b", default="B", help="Friendly name for source B.")
     p.add_argument("--prefix-col", default="prefix",
-                   help="Preferred column name in file B (case-insensitive).")
+                   help="Preferred column name for tabular inputs (Excel/CSV), "
+                        "case-insensitive. Falls back to common aliases "
+                        "(network, destination, route, subnet, cidr, address) "
+                        "and then to the first column.")
     p.add_argument("--no-overlap-pairs", action="store_true",
                    help="Skip the pairwise overlap sheet entirely.")
     p.add_argument("--overlap-pair-limit", type=int, default=2_000_000,
@@ -426,6 +463,8 @@ def main(argv: Optional[list[str]] = None) -> int:
         prefix_col_name=args.prefix_col,
         label_a=args.label_a,
         label_b=args.label_b,
+        format_a=args.format_a,
+        format_b=args.format_b,
         write_overlap_pairs=not args.no_overlap_pairs,
         overlap_pair_limit=args.overlap_pair_limit,
     )

@@ -1,0 +1,12 @@
+# One prefix per line; bare addresses become host routes.
+# Comments and blank lines are ignored.
+
+0.0.0.0/0
+10.0.0.0/24
+10.0.1.0/24
+10.10.0.0/16
+172.16.0.0/16
+
+# Comma-separated values on one line are also accepted.
+192.168.10.0/24, 192.168.20.0/24
+192.168.99.0/24

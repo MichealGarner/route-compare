@@ -1,0 +1,31 @@
+inet.0: 9 destinations, 9 routes (9 active, 0 holddown, 0 hidden)
++ = Active Route, - = Last Active, * = Both
+
+0.0.0.0/0          *[Static/5] 1w0d 12:34:56
+                    > to 10.0.0.1 via ge-0/0/0.0
+10.0.0.0/24        *[Direct/0] 1w0d 12:34:56
+                    > via ge-0/0/0.0
+10.0.0.1/32        *[Local/0] 1w0d 12:34:56
+                      Local via ge-0/0/0.0
+10.0.1.0/24        *[Direct/0] 1w0d 12:34:56
+                    > via ge-0/0/1.0
+10.0.1.1/32        *[Local/0] 1w0d 12:34:56
+                      Local via ge-0/0/1.0
+10.10.0.0/16       *[BGP/170] 00:01:23, MED 0, localpref 100
+                       AS path: 65001 I, validation-state: unverified
+                    > to 192.168.1.1 via ge-0/0/2.0
+172.16.0.0/16      *[BGP/170] 00:01:23, MED 0, localpref 100
+                       AS path: 65001 I, validation-state: unverified
+                    > to 192.168.1.1 via ge-0/0/2.0
+192.168.10.0/24    *[OSPF/150] 00:05:32, metric 20, tag 0
+                    > to 10.0.0.5 via ge-0/0/1.0
+192.168.20.0/24    *[OSPF/150] 00:05:32, metric 30, tag 0
+                    > to 10.0.0.5 via ge-0/0/1.0
+
+inet6.0: 2 destinations, 2 routes (2 active, 0 holddown, 0 hidden)
++ = Active Route, - = Last Active, * = Both
+
+2001:db8::/64      *[Direct/0] 1w0d 12:34:56
+                    > via ge-0/0/0.0
+2001:db8::1/128    *[Local/0] 1w0d 12:34:56
+                      Local via ge-0/0/0.0
